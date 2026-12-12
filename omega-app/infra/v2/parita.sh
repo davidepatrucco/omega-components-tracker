@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 # Controllo di parità 1.0 (ramo main) / 2.0 (ramo tracker-2), tutto sul Mac. Da lanciare prima di ogni rilascio della 2.0.
-# Avvia i due programmi su due copie degli stessi dati (presi dal database della 2.0 sul server, sola lettura)
+# Avvia i due programmi su due copie degli stessi dati (presi dal database della 2.0 su Atlas, sola lettura)
 # e confronta risposte e cambi di stato con parita.js. Non tocca né la produzione né il server della 2.0.
 set -euo pipefail
 
-SERVER=${SERVER:-ubuntu@v2.omega.intellitude.com}
-KEY=${KEY:-$HOME/.ssh/omega-v2.pem}
 cd "$(dirname "$0")/../.."   # omega-app
 APP=$PWD
 RADICE=$(git rev-parse --show-toplevel)
@@ -27,9 +25,12 @@ ln -s "$APP/backend/node_modules" "$TMP/main/omega-app/backend/node_modules"
 # Due copie degli stessi dati.
 docker run -d --name omega-parita -p 127.0.0.1:27019:27017 mongo:7 >/dev/null
 sleep 4
-ssh -i "$KEY" "$SERVER" 'cd omega-v2 && docker compose exec -T mongo mongodump --quiet --db omega --archive --gzip' > "$TMP/dati.gz"
+URI2=${URI2:-$(aws secretsmanager get-secret-value --region eu-west-1 --secret-id omega/dev/contact_db_user --query SecretString --output text)}
+DB_2=${DB_2:-omega-v2-dev}
+export URI2 DB_2
+docker run --rm -e URI2 -e DB_2 mongo:7 sh -c 'mongodump --quiet --uri "$URI2/$DB_2" --archive --gzip' > "$TMP/dati.gz"
 for n in 1 2; do
-  docker exec -i omega-parita mongorestore --quiet --archive --gzip --nsFrom 'omega.*' --nsTo "omega_p$n.*" < "$TMP/dati.gz"
+  docker exec -i omega-parita mongorestore --quiet --archive --gzip --nsFrom "$DB_2.*" --nsTo "omega_p$n.*" < "$TMP/dati.gz"
 done
 UTENTE_ID=$(docker exec omega-parita mongosh omega_p1 --quiet --eval 'print(db.users.findOne({profilo:"ADMIN"})._id.toString())')
 

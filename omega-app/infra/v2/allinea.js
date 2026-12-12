@@ -1,12 +1,12 @@
-// Allineamento 1.0 -> 2.0 (gira con mongosh sul server omega-v2, lanciato da allinea.sh).
-// Sorgente: database "omega_allinea", appena riempito con la copia della 1.0. Destinazione: "omega" (la 2.0).
+// Allineamento 1.0 -> 2.0 (gira con mongosh collegato al gruppo Atlas della 2.0, lanciato da allinea.sh).
+// Sorgente: DB_COPIA, appena riempito con la copia della 1.0. Destinazione: DB_2 (il database della 2.0).
 // - specchio: la 2.0 diventa uguale alla 1.0 (righe sostituite, righe sparite nella 1.0 tolte).
 // - unione: righe della 1.0 sostituite o aggiunte, quelle presenti solo nella 2.0 restano
 //   (utenti dell'officina, notifiche delle foto).
 // Le raccolte nuove della 2.0 (documenti, clienti) non vengono toccate: restano collegate perché gli identificativi non cambiano.
 // ponytail: un utente cancellato nella 1.0 resta nella 2.0; va tolto a mano se serve.
-const src = db.getSiblingDB('omega_allinea');
-const dst = db.getSiblingDB('omega');
+const src = db.getSiblingDB(process.env.DB_COPIA || 'omega-v2-dev-allinea');
+const dst = db.getSiblingDB(process.env.DB_2 || 'omega-v2-dev');
 const specchio = ['commessas', 'components', 'reports', 'treatments'];
 const unione = ['users', 'notifications'];
 

@@ -1,26 +1,30 @@
 #!/usr/bin/env bash
 # Allineamento dati 1.0 -> 2.0, finché la 2.0 è in prova. Si lancia dal Mac.
-# Legge il database della 1.0 (solo lettura) e lo ricopia nel database della 2.0 con le regole di allinea.js.
-# Indirizzo della 1.0: URI1 nell'ambiente, oppure la riga commentata MONGO_URI_STAGE di backend/.env.
-# ponytail: si lancia dal Mac; diventa notturno sul server quando su Atlas c'è un utente di sola lettura.
+# Legge il database della 1.0 (solo lettura) e lo ricopia nel database della 2.0 (Atlas omega-noprod,
+# database omega-v2-dev) con le regole di allinea.js.
+# Indirizzo della 1.0: URI1, oppure la riga commentata MONGO_URI_STAGE di backend/.env.
+# Indirizzo della 2.0: URI2 (senza nome del database), oppure il segreto AWS omega/dev/contact_db_user.
+# ponytail: si lancia dal Mac; diventa notturno sul server quando su Atlas c'è un utente di sola lettura per la 1.0.
 set -euo pipefail
 
 SERVER=${SERVER:-ubuntu@v2.omega.intellitude.com}
 KEY=${KEY:-$HOME/.ssh/omega-v2.pem}
-SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=accept-new "$SERVER")
+DB_2=${DB_2:-omega-v2-dev}
+DB_COPIA=$DB_2-allinea
 cd "$(dirname "$0")/../.."   # omega-app
 
-if [ -z "${URI1:-}" ]; then
-  URI1=$(grep -E '^# *MONGO_URI_STAGE=' backend/.env | sed -E 's/^# *MONGO_URI_STAGE=//')
-fi
-export URI1
+URI1=${URI1:-$(grep -E '^# *MONGO_URI_STAGE=' backend/.env | sed -E 's/^# *MONGO_URI_STAGE=//')}
+URI2=${URI2:-$(aws secretsmanager get-secret-value --region eu-west-1 --secret-id omega/dev/contact_db_user --query SecretString --output text)}
 DB1=$(printf '%s' "$URI1" | sed -E 's#^[^/]*//[^/]*/([^?]*).*#\1#')
+export URI1 URI2 DB1 DB_2 DB_COPIA
 
-docker run --rm -e URI1 mongo:7 sh -c 'mongodump --quiet --uri "$URI1" --excludeCollection=refreshtokens --archive --gzip' \
-  | "${SSH[@]}" "cd omega-v2 && docker compose exec -T mongo mongorestore --quiet --archive --gzip --nsFrom '$DB1.*' --nsTo 'omega_allinea.*' --drop"
+# Copia della 1.0 in un database temporaneo accanto a quello della 2.0, poi le regole di allinea.js.
+docker run --rm -e URI1 -e URI2 -e DB1 -e DB_COPIA mongo:7 sh -c \
+  'mongodump --quiet --uri "$URI1" --excludeCollection=refreshtokens --archive --gzip \
+   | mongorestore --quiet --uri "$URI2" --archive --gzip --nsFrom "$DB1.*" --nsTo "$DB_COPIA.*" --drop'
+docker run --rm -e URI2 -e DB_2 -e DB_COPIA -v "$PWD/infra/v2:/script:ro" mongo:7 \
+  sh -c 'mongosh "$URI2/$DB_2" --quiet --file /script/allinea.js'
 
-scp -q -i "$KEY" infra/v2/allinea.js "$SERVER:omega-v2/allinea.js"
-"${SSH[@]}" 'cd omega-v2 && docker compose cp allinea.js mongo:/tmp/allinea.js && docker compose exec -T mongo mongosh omega --quiet --file /tmp/allinea.js'
-
-# Cliente e anno delle commesse, ricalcolati dopo la sostituzione (script del ramo tracker-2, se c'è già).
-"${SSH[@]}" 'cd omega-v2 && if docker compose exec -T omega_backend test -f scripts/migra-clienti.js; then docker compose exec -T omega_backend node scripts/migra-clienti.js --scrivi; fi'
+# Cliente e anno delle commesse, ricalcolati dopo la sostituzione (il programma della 2.0 ha già l'indirizzo giusto).
+ssh -i "$KEY" -o StrictHostKeyChecking=accept-new "$SERVER" \
+  'cd omega-v2 && docker compose exec -T omega_backend node scripts/migra-clienti.js --scrivi'

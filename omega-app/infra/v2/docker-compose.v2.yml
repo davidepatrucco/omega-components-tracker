@@ -1,6 +1,8 @@
 # Omega Tracker 2.0 sul server omega-v2 (account AWS Bifa).
-# Separato dalla produzione: database e file stanno su questo server.
+# Separato dalla produzione. Database: Atlas, gruppo omega-noprod, database omega-v2-dev
+# (MONGO_URI in .env, indirizzo dal segreto AWS omega/dev/contact_db_user). File: su questo server.
 # Le chiavi segrete stanno in .env accanto a questo file (creato da server-init.sh).
+# Il vecchio database locale resta nel volume "mongo" come riserva: non è più avviato.
 services:
   traefik:
     # ponytail: v3.6 e non v3.0 come la 1.0, perché le versioni recenti di Docker non accettano più il client della v3.0
@@ -24,24 +26,15 @@ services:
       - "letsencrypt:/letsencrypt"
     restart: unless-stopped
 
-  mongo:
-    image: mongo:7
-    volumes:
-      - "mongo:/data/db"
-    restart: unless-stopped
-
   omega_backend:
     image: omega-v2-backend:latest
     env_file: .env
     environment:
-      MONGO_URI: "mongodb://mongo:27017/omega"
       FRONTEND_ORIGIN: "https://v2.omega.intellitude.com"
       PORT: "4000"
       FILES_DIR: "/data/files"
     volumes:
       - "files:/data/files"
-    depends_on:
-      - mongo
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.omega_backend.rule=Host(`v2.omega.intellitude.com`) && (PathPrefix(`/api`) || PathPrefix(`/auth`))"
