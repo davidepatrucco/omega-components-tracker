@@ -27,11 +27,23 @@ permissions:
 
 jobs:
   deploy:
+    # Rilascio della 1.0 solo da main o da un tag v*. Un avvio a mano scegliendo un altro ramo
+    # (es. tracker-2, la 2.0) installerebbe quel codice su Lightsail: viene saltato.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Solo codice già presente in main: un tag v* messo su un commit della 2.0 (ramo tracker-2)
+      # non deve arrivare in produzione.
+      - name: Controllo che il commit sia in main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "Il commit $GITHUB_SHA non è nel ramo main: rilascio fermato."; exit 1; }
 
       # 🔑 Configura credenziali AWS
       - name: Configure AWS credentials

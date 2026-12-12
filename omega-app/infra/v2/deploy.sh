@@ -10,6 +10,13 @@ SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=accept-new "$SERVER")
 
 cd "$(dirname "$0")/../.."   # omega-app
 
+# Sul server della 2.0 va solo il codice della 2.0.
+RAMO=$(git rev-parse --abbrev-ref HEAD)
+if [ "$RAMO" != "tracker-2" ]; then
+  echo "FERMO: il ramo attivo è \"$RAMO\". La 2.0 si rilascia solo dal ramo tracker-2." >&2
+  exit 1
+fi
+
 docker buildx build --platform linux/amd64 -f backend/Dockerfile -t omega-v2-backend:latest --load .
 docker buildx build --platform linux/amd64 --build-arg VITE_API_URL=https://v2.omega.intellitude.com \
   -t omega-v2-frontend:latest --load frontend

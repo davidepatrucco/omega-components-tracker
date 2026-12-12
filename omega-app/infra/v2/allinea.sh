@@ -18,6 +18,13 @@ URI2=${URI2:-$(aws secretsmanager get-secret-value --region eu-west-1 --secret-i
 DB1=$(printf '%s' "$URI1" | sed -E 's#^[^/]*//[^/]*/([^?]*).*#\1#')
 export URI1 URI2 DB1 DB_2 DB_COPIA
 
+# Protezione: si scrive solo nel gruppo Atlas della 2.0, mai in quello della 1.0.
+host() { printf '%s' "$1" | sed -E 's#^[^/]*//([^@/]*@)?([^/?]*).*#\2#'; }
+if [ "$(host "$URI1")" = "$(host "$URI2")" ] || [ "$(host "$URI2")" != "omega-noprod.py4ydh1.mongodb.net" ]; then
+  echo "FERMO: la destinazione ($(host "$URI2")) non è il gruppo Atlas della 2.0. Niente modificato." >&2
+  exit 1
+fi
+
 # Copia della 1.0 in un database temporaneo accanto a quello della 2.0, poi le regole di allinea.js.
 docker run --rm -e URI1 -e URI2 -e DB1 -e DB_COPIA mongo:7 sh -c \
   'mongodump --quiet --uri "$URI1" --excludeCollection=refreshtokens --archive --gzip \
