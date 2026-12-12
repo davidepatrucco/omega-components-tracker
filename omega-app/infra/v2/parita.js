@@ -1,6 +1,6 @@
 // Controllo di parità 1.0 / 2.0: stesse risposte e stessi cambi di stato sulle parti in comune.
 // Si lancia con parita.sh, che avvia i due programmi (main su BASE1, tracker-2 su BASE2) su due copie degli stessi dati.
-// Differenze ammesse: i campi nuovi della 2.0 (clienteId, anno) e gli orari.
+// Differenze ammesse: i campi nuovi della 2.0 (clienteId, anno), gli orari e le correzioni fatte solo nella 2.0 (BIF-199).
 const assert = require('assert');
 const jwt = require(process.env.BACKEND_DIR + '/node_modules/jsonwebtoken');
 
@@ -79,6 +79,11 @@ async function confronta(nome, metodo, url, corpo, senzaId = false) {
       chiama(BASE1, 'POST', '/api/changestatus', { componentId: k1._id, to, note: 'parità', ...ddt }),
       chiama(BASE2, 'POST', '/api/changestatus', { componentId: k2._id, to, note: 'parità', ...ddt }),
     ]);
+    // Differenza voluta (BIF-199, corretto solo nella 2.0): dopo "6" la 1.0 torna da sola a "5", la 2.0 resta "6".
+    if (to === '6' && a.json.newStatus === '5' && b.json.newStatus === '6') {
+      esiti.push('voluto   cambio stato → 6: la 1.0 torna a 5 (BIF-199), la 2.0 resta 6');
+      continue;
+    }
     try {
       assert.deepStrictEqual(pulisci(b, true), pulisci(a, true));
       esiti.push(`uguale   cambio stato → ${to} (risultato: ${a.json.newStatus})`);
@@ -93,12 +98,15 @@ async function confronta(nome, metodo, url, corpo, senzaId = false) {
   ]);
   try { assert.deepStrictEqual(pulisci(y, true), pulisci(x, true)); esiti.push('uguale   spostamento in blocco → 2'); }
   catch (e) { esiti.push(`DIVERSO  spostamento in blocco\n${e.message.split('\n').slice(0, 14).join('\n')}`); }
-  const fin = await Promise.all([chiama(BASE1, 'GET', `/api/components/commessa/${c1._id}`), chiama(BASE2, 'GET', `/api/components/commessa/${c2._id}`)]);
-  try { assert.deepStrictEqual(pulisci(fin[1], true), pulisci(fin[0], true)); esiti.push('uguale   stato e cronologia finali dei componenti di prova'); }
+  // Stato finale: solo il componente senza il passaggio a 6 (quello con il 6 differisce per BIF-199, voluto).
+  const soloBlocco = r => ({ ...r, json: (Array.isArray(r.json) ? r.json : []).filter(c => c._id !== k1._id && c._id !== k2._id) });
+  const fin = (await Promise.all([chiama(BASE1, 'GET', `/api/components/commessa/${c1._id}`), chiama(BASE2, 'GET', `/api/components/commessa/${c2._id}`)])).map(soloBlocco);
+  try { assert.strictEqual(fin[0].json.length, 1); assert.deepStrictEqual(pulisci(fin[1], true), pulisci(fin[0], true)); esiti.push('uguale   stato e cronologia finali del componente spostato in blocco'); }
   catch (e) { esiti.push(`DIVERSO  stato e cronologia finali\n${e.message.split('\n').slice(0, 14).join('\n')}`); }
 
   console.log(esiti.join('\n'));
   const diversi = esiti.filter(e => e.startsWith('DIVERSO')).length;
-  console.log(`\n${esiti.length - diversi} uguali, ${diversi} diversi`);
+  const voluti = esiti.filter(e => e.startsWith('voluto')).length;
+  console.log(`\n${esiti.length - diversi - voluti} uguali, ${voluti} differenze volute, ${diversi} diversi`);
   process.exit(diversi ? 1 : 0);
 })().catch(e => { console.error('errore:', e.message); process.exit(2); });

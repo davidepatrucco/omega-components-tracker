@@ -61,6 +61,7 @@ app.use('/api/treatments', treatmentsRouter);
 app.use('/api/reports', reportsRouter);
 app.use('/api/documenti', require('./routes/documenti')); // 2.0
 app.use('/api/clienti', require('./routes/clienti')); // 2.0
+app.use('/api/domande', require('./routes/domande')); // 2.0
 
 // Health endpoint (reports basic health)
 app.get('/health', (req, res) => {

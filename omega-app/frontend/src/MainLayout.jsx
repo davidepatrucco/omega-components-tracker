@@ -4,7 +4,7 @@ import { Outlet, Link, useNavigate } from 'react-router-dom';
 import HeaderBar from './components/HeaderBar';
 import NotificationBadge from './components/NotificationBadge';
 import { useAuth } from './AuthContext';
-import { AppstoreOutlined, CarryOutOutlined, FileOutlined, PieChartOutlined, UserOutlined, BellOutlined, CloudOutlined, LeftOutlined, RightOutlined, SettingOutlined, TagsOutlined, TeamOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, CarryOutOutlined, FileOutlined, PieChartOutlined, UserOutlined, BellOutlined, CloudOutlined, LeftOutlined, RightOutlined, SettingOutlined, TagsOutlined, TeamOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 
 const { Header, Sider, Content } = Layout;
 
@@ -36,6 +36,7 @@ const menuItems = [
         label: <Link to="/notifiche">Notifiche</Link> 
     },
     { key: 'files', icon: <CloudOutlined />, label: <Link to="/files">Vedi Files</Link> },
+    ...(user?.profilo !== 'OFFICINA' ? [{ key: 'domande', icon: <QuestionCircleOutlined />, label: <Link to="/domande">Domande aperte</Link> }] : []), // 2.0
     { 
         key: 'report', 
         icon: <PieChartOutlined />, 

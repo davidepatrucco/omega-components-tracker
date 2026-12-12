@@ -131,10 +131,14 @@ function areAllTreatmentsCompleted(component) {
 }
 
 /**
- * Applica la transizione automatica a "Pronto per consegna" se tutti i trattamenti sono ARR
+ * Applica la transizione automatica a "Pronto per consegna" se tutti i trattamenti sono ARR.
+ * 2.0 (BIF-199): scatta solo subito dopo un arrivo da trattamento (stato "4:<tratt>:ARR").
+ * Prima scattava dopo qualsiasi cambio, e un pezzo messo in "6 - Spedito" tornava da solo a "5".
+ * Nella 1.0 (ramo main) il difetto resta finché non viene corretto lì.
  */
 function maybeAutoTransitionToReady(component) {
-  if (areAllTreatmentsCompleted(component) && component.status !== BASE_STATUSES.PRONTO_CONSEGNA) {
+  const appenaArrivato = /:ARR$/.test(component.status || '');
+  if (appenaArrivato && areAllTreatmentsCompleted(component)) {
     return {
       shouldTransition: true,
       newStatus: BASE_STATUSES.PRONTO_CONSEGNA,

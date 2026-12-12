@@ -376,28 +376,23 @@ export default function Lavorazioni(){
     }
   };
 
-  // 🆕 Calcola gli stati comuni disponibili per i componenti selezionati
+  // 2.0: stati possibili per ALMENO UNO dei selezionati, con quanti possono andarci.
+  // Prima si mostravano solo gli stati comuni a tutti: con trattamenti diversi (es. bru e anod) il menu restava vuoto.
   const bulkAvailableStatuses = useMemo(() => {
     if (selectedRowKeys.length === 0) return [];
-    
     const selectedComponents = components.filter(c => selectedRowKeys.includes(c._id));
-    if (selectedComponents.length === 0) return [];
-    
-    // Intersezione degli allowedStatuses di tutti i componenti selezionati
-    const commonStatuses = selectedComponents.reduce((acc, comp) => {
-      const allowed = comp.allowedStatuses || [];
-      if (acc === null) return new Set(allowed);
-      return new Set([...acc].filter(s => allowed.includes(s)));
-    }, null);
-    
-    return Array.from(commonStatuses || []);
+    const conteggio = new Map();
+    selectedComponents.forEach(c => (c.allowedStatuses || []).forEach(s => conteggio.set(s, (conteggio.get(s) || 0) + 1)));
+    return [...conteggio.entries()]
+      .sort((a, b) => formatStatusDisplay(a[0]).order - formatStatusDisplay(b[0]).order)
+      .map(([status, n]) => ({ status, n, totale: selectedComponents.length }));
   }, [selectedRowKeys, components]);
 
   // 🆕 Genera le opzioni del menu dropdown per SPOSTA IN
   const bulkStatusMenuItems = useMemo(() => {
-    return bulkAvailableStatuses.map(status => ({
+    return bulkAvailableStatuses.map(({ status, n, totale }) => ({
       key: status,
-      label: getStatusLabel(status)
+      label: n < totale ? `${getStatusLabel(status)} (${n}/${totale})` : getStatusLabel(status)
     }));
   }, [bulkAvailableStatuses]);
 
@@ -408,9 +403,12 @@ export default function Lavorazioni(){
       return;
     }
 
-    const selectedComponents = components.filter(c => selectedRowKeys.includes(c._id));
+    const selezionati = components.filter(c => selectedRowKeys.includes(c._id));
+    // 2.0: si spostano solo i componenti per cui lo stato esiste; gli altri restano dove sono
+    const selectedComponents = selezionati.filter(c => (c.allowedStatuses || []).includes(newStatus));
+    const esclusi = selezionati.filter(c => !(c.allowedStatuses || []).includes(newStatus));
     const statusLabel = getStatusLabel(newStatus);
-    
+
     Modal.confirm({
       title: `Sposta in: ${statusLabel}`,
       content: (
@@ -422,6 +420,12 @@ export default function Lavorazioni(){
               Componenti selezionati: {selectedComponents.slice(0, 5).map(c => c.descrizioneComponente || c.barcode).join(', ')}...
             </p>
           )}
+          {esclusi.length > 0 && (
+            <p style={{ fontSize: 13, color: '#ad6800', marginTop: 8 }}>
+              Gli altri {esclusi.length} selezionati restano dove sono: per loro questo stato non esiste
+              ({esclusi.slice(0, 5).map(c => c.descrizioneComponente || c.barcode).join(', ')}{esclusi.length > 5 ? '…' : ''}).
+            </p>
+          )}
         </div>
       ),
       okText: 'Conferma',
@@ -430,15 +434,15 @@ export default function Lavorazioni(){
         setBulkActionLoading(true);
         try {
           const result = await api.post('/api/components/bulk-status-change', {
-            componentIds: selectedRowKeys,
+            componentIds: selectedComponents.map(c => c._id),
             newStatus,
             note: `Cambio stato di massa a: ${statusLabel}`
           });
-          
+
           const { success, failed } = result.data.results || { success: [], failed: [] };
-          
-          if (failed.length > 0) {
-            message.warning(`${success.length} componenti spostati, ${failed.length} non validi`);
+
+          if (failed.length > 0 || esclusi.length > 0) {
+            message.warning(`${success.length} componenti spostati in "${statusLabel}", ${failed.length + esclusi.length} rimasti dove erano`);
           } else {
             message.success(`${success.length} componenti spostati in "${statusLabel}"`);
           }
@@ -941,8 +945,8 @@ export default function Lavorazioni(){
                     </Button>
                   </Dropdown>
                   {bulkStatusMenuItems.length === 0 && selectedRowKeys.length > 0 && (
-                    <Tooltip title="I componenti selezionati non hanno stati di destinazione comuni">
-                      <Text type="secondary" style={{ fontSize: 11 }}>Nessuno stato comune</Text>
+                    <Tooltip title="Per i componenti selezionati non c'è nessuno stato di destinazione">
+                      <Text type="secondary" style={{ fontSize: 11 }}>Nessuno stato possibile</Text>
                     </Tooltip>
                   )}
                   <Button 
