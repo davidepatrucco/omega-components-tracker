@@ -28,3 +28,6 @@ dist/
 # ✅ permetti di includere .env.example
 !.env.example
 
+
+# 2.0: file caricati in locale
+omega-app/backend/files/

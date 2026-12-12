@@ -4,7 +4,7 @@ import { Outlet, Link, useNavigate } from 'react-router-dom';
 import HeaderBar from './components/HeaderBar';
 import NotificationBadge from './components/NotificationBadge';
 import { useAuth } from './AuthContext';
-import { AppstoreOutlined, CarryOutOutlined, FileOutlined, PieChartOutlined, UserOutlined, BellOutlined, CloudOutlined, LeftOutlined, RightOutlined, SettingOutlined, TagsOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, CarryOutOutlined, FileOutlined, PieChartOutlined, UserOutlined, BellOutlined, CloudOutlined, LeftOutlined, RightOutlined, SettingOutlined, TagsOutlined, TeamOutlined } from '@ant-design/icons';
 
 const { Header, Sider, Content } = Layout;
 
@@ -25,6 +25,7 @@ export default function MainLayout(){
 
 const menuItems = [
     { key: 'lavorazioni', icon: <AppstoreOutlined />, label: <Link to="/">Lavorazioni</Link> },
+    { key: 'clienti', icon: <TeamOutlined />, label: <Link to="/clienti">Clienti</Link> }, // 2.0
     { key: 'commesse', icon: <FileOutlined />, label: <Link to="/commesse">Commesse</Link> },
     { 
         key: 'notifiche', 

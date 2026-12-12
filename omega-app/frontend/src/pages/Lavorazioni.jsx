@@ -4,7 +4,7 @@ import { Row, Col, Card, Typography, Statistic, Spin, Tag, Modal, Button, Form, 
 import { InfoCircleOutlined, PlusOutlined, CheckCircleOutlined, CloseCircleOutlined, SearchOutlined, FilterOutlined, SortAscendingOutlined, DownOutlined, AppstoreOutlined, UnorderedListOutlined, SaveOutlined, CopyOutlined } from '@ant-design/icons';
 import BarcodeWithText from '../BarcodeWithText';
 import { getStatusLabel, getStatusColor, formatStatusDisplay, buildAllowedStatuses, generateTableStatusFilters } from '../utils/statusUtils';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 
 const { Title, Text } = Typography;
 
@@ -239,6 +239,14 @@ export default function Lavorazioni(){
 
   useEffect(() => {
     fetchData();
+  }, []);
+
+  // 2.0: numero di documenti e foto per componente, per la colonna "Disegno e foto"
+  const [conteggiDoc, setConteggiDoc] = useState({});
+  useEffect(() => {
+    api.get('/api/documenti/conteggi')
+      .then(r => setConteggiDoc(Object.fromEntries(r.data.map(x => [x.componentId, x]))))
+      .catch(() => {});
   }, []);
 
   const fetchData = async () => {
@@ -1393,6 +1401,21 @@ export default function Lavorazioni(){
                       />
                     </Tooltip>
                   )
+                },
+                {
+                  title: 'Disegno e foto', // 2.0
+                  key: 'documenti',
+                  width: 110,
+                  render: (_, record) => {
+                    const n = conteggiDoc[record._id];
+                    if (!n) return <Text type="secondary" style={{ fontSize: 12 }}>—</Text>;
+                    const doc = n.documenti - n.foto;
+                    return (
+                      <Link to={`/commesse/${record.commessaId}?componente=${record._id}#documenti`} onClick={e => e.stopPropagation()} style={{ fontSize: 12 }}>
+                        {[doc ? `${doc} doc` : '', n.foto ? `${n.foto} foto` : ''].filter(Boolean).join(' · ')}
+                      </Link>
+                    );
+                  }
                 },
                 {
                   title: 'Barcode',

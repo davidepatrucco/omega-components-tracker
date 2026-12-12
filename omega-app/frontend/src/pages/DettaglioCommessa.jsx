@@ -39,6 +39,7 @@ import BarcodeWithText from '../BarcodeWithText';
 import { getStatusLabel, getStatusColor, formatStatusDisplay, buildAllowedStatuses, generateTableStatusFilters } from '../utils/statusUtils';
 import { api } from '../api';
 import dayjs from 'dayjs';
+import DocumentiCommessa from '../v2/DocumentiCommessa'; // 2.0
 
 const { Title, Text } = Typography;
 
@@ -1143,6 +1144,7 @@ const DettaglioCommessa = () => {
             scroll={{ x: 1200 }}
           />
         </Form>
+        {commessa && <DocumentiCommessa commessa={commessa} componenti={components} />}
       </Spin>
 
       {/* Modal Barcode */}
