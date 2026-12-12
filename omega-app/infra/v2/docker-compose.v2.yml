@@ -1,4 +1,5 @@
-# Omega Tracker 2.0 sul server omega-v2 (account AWS Bifa).
+# Omega Tracker 2.0 su https://omega.bifa.digital (DNS su Register.it), server omega-tracker-v2 (account AWS Bifa).
+# Il vecchio indirizzo v2.omega.intellitude.com porta a quello nuovo.
 # Separato dalla produzione. Database: Atlas, gruppo omega-noprod, database omega-v2-dev
 # (MONGO_URI in .env, indirizzo dal segreto AWS omega/dev/contact_db_user). File: su questo server.
 # Le chiavi segrete stanno in .env accanto a questo file (creato da server-init.sh).
@@ -30,14 +31,14 @@ services:
     image: omega-v2-backend:latest
     env_file: .env
     environment:
-      FRONTEND_ORIGIN: "https://v2.omega.intellitude.com"
+      FRONTEND_ORIGIN: "https://omega.bifa.digital"
       PORT: "4000"
       FILES_DIR: "/data/files"
     volumes:
       - "files:/data/files"
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.omega_backend.rule=Host(`v2.omega.intellitude.com`) && (PathPrefix(`/api`) || PathPrefix(`/auth`))"
+      - "traefik.http.routers.omega_backend.rule=Host(`omega.bifa.digital`) && (PathPrefix(`/api`) || PathPrefix(`/auth`))"
       - "traefik.http.routers.omega_backend.entrypoints=websecure"
       - "traefik.http.routers.omega_backend.tls.certresolver=le"
       - "traefik.http.routers.omega_backend.priority=100"
@@ -48,11 +49,19 @@ services:
     image: omega-v2-frontend:latest
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.omega_frontend.rule=Host(`v2.omega.intellitude.com`)"
+      - "traefik.http.routers.omega_frontend.rule=Host(`omega.bifa.digital`)"
       - "traefik.http.routers.omega_frontend.entrypoints=websecure"
       - "traefik.http.routers.omega_frontend.tls.certresolver=le"
       - "traefik.http.routers.omega_frontend.priority=10"
       - "traefik.http.services.omega_frontend.loadbalancer.server.port=80"
+      # Il vecchio indirizzo porta al nuovo, alla stessa pagina (anche i QR stampati prima del cambio)
+      - "traefik.http.routers.omega_vecchio.rule=Host(`v2.omega.intellitude.com`)"
+      - "traefik.http.routers.omega_vecchio.entrypoints=websecure"
+      - "traefik.http.routers.omega_vecchio.tls.certresolver=le"
+      - "traefik.http.routers.omega_vecchio.service=omega_frontend"
+      - "traefik.http.routers.omega_vecchio.middlewares=al-nuovo-indirizzo"
+      - "traefik.http.middlewares.al-nuovo-indirizzo.redirectregex.regex=^https?://v2[.]omega[.]intellitude[.]com/(.*)"
+      - "traefik.http.middlewares.al-nuovo-indirizzo.redirectregex.replacement=https://omega.bifa.digital/$${1}"
     restart: unless-stopped
 
 volumes:

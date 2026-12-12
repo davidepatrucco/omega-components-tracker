@@ -18,7 +18,7 @@ if [ "$RAMO" != "tracker-2" ]; then
 fi
 
 docker buildx build --platform linux/amd64 -f backend/Dockerfile -t omega-v2-backend:latest --load .
-docker buildx build --platform linux/amd64 --build-arg VITE_API_URL=https://v2.omega.intellitude.com \
+docker buildx build --platform linux/amd64 --build-arg VITE_API_URL=https://omega.bifa.digital \
   -t omega-v2-frontend:latest --load frontend
 
 # Controllo: nessun file .env dentro l'immagine del programma.
