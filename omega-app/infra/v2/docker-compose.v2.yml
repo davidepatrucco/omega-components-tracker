@@ -1,0 +1,68 @@
+# Omega Tracker 2.0 sul server omega-v2 (account AWS Bifa).
+# Separato dalla produzione: database e file stanno su questo server.
+# Le chiavi segrete stanno in .env accanto a questo file (creato da server-init.sh).
+services:
+  traefik:
+    # ponytail: v3.6 e non v3.0 come la 1.0, perché le versioni recenti di Docker non accettano più il client della v3.0
+    image: traefik:v3.6
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      - "--certificatesresolvers.le.acme.httpchallenge=true"
+      - "--certificatesresolvers.le.acme.httpchallenge.entrypoint=web"
+      - "--certificatesresolvers.le.acme.email=admin@v2.omega.intellitude.com"
+      - "--certificatesresolvers.le.acme.storage=/letsencrypt/acme.json"
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - "letsencrypt:/letsencrypt"
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:7
+    volumes:
+      - "mongo:/data/db"
+    restart: unless-stopped
+
+  omega_backend:
+    image: omega-v2-backend:latest
+    env_file: .env
+    environment:
+      MONGO_URI: "mongodb://mongo:27017/omega"
+      FRONTEND_ORIGIN: "https://v2.omega.intellitude.com"
+      PORT: "4000"
+      FILES_DIR: "/data/files"
+    volumes:
+      - "files:/data/files"
+    depends_on:
+      - mongo
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.omega_backend.rule=Host(`v2.omega.intellitude.com`) && (PathPrefix(`/api`) || PathPrefix(`/auth`))"
+      - "traefik.http.routers.omega_backend.entrypoints=websecure"
+      - "traefik.http.routers.omega_backend.tls.certresolver=le"
+      - "traefik.http.routers.omega_backend.priority=100"
+      - "traefik.http.services.omega_backend.loadbalancer.server.port=4000"
+    restart: unless-stopped
+
+  omega_frontend:
+    image: omega-v2-frontend:latest
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.omega_frontend.rule=Host(`v2.omega.intellitude.com`)"
+      - "traefik.http.routers.omega_frontend.entrypoints=websecure"
+      - "traefik.http.routers.omega_frontend.tls.certresolver=le"
+      - "traefik.http.routers.omega_frontend.priority=10"
+      - "traefik.http.services.omega_frontend.loadbalancer.server.port=80"
+    restart: unless-stopped
+
+volumes:
+  letsencrypt:
+  mongo:
+  files:
