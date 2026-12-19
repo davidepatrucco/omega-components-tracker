@@ -37,7 +37,7 @@ const menuItems = [
         </div>,     
         label: <Link to="/notifiche">Notifiche</Link> 
     },
-    { key: 'files', icon: <CloudOutlined />, label: <Link to="/files">Vedi Files</Link> },
+    ...(user?.profilo !== 'OFFICINA' ? [{ key: 'files', icon: <CloudOutlined />, label: <Link to="/files">Vedi Files</Link> }] : []), // 2.0
     { 
         key: 'report', 
         icon: <PieChartOutlined />, 

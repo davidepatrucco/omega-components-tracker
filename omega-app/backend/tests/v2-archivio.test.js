@@ -84,6 +84,11 @@ describe('archivio documenti', () => {
     expect((await cerca(uff, { q: 'staffa', attributo: 'GESTIONALE' })).risultati.map(d => d.nome)).toEqual(['conferma.pdf']);
   });
 
+  test("l'officina non apre la cartella Azure di Vedi Files", async () => {
+    await request(app).get('/api/files').set(auth(off)).expect(403);
+    await request(app).get('/api/files/qualcosa.pdf').set(auth(off)).expect(403);
+  });
+
   test("l'officina non trova i documenti gestionali, nemmeno cercandoli nel testo", async () => {
     const r = await cerca(off, { q: 'prezzo' });
     expect(r.risultati).toEqual([]);

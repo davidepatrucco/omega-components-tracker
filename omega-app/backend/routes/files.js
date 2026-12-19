@@ -46,8 +46,14 @@ function requireAzureConfig(req, res, next) {
   next();
 }
 
+// 2.0: la cartella Azure contiene anche documenti gestionali e prezzi; il profilo OFFICINA non la vede.
+function nonOfficina(req, res, next) {
+  if (req.user.profilo === 'OFFICINA') return res.status(403).json({ error: 'non permesso' });
+  next();
+}
+
 // GET /files - list files and directories in specified path (or root)
-router.get('/', requireAuth, requireAzureConfig, async (req, res) => {
+router.get('/', requireAuth, nonOfficina, requireAzureConfig, async (req, res) => {
   try {
     const currentPath = req.query.path || '';
     const directoryClient = currentPath ? shareClient.getDirectoryClient(currentPath) : rootDir;
@@ -100,7 +106,7 @@ router.get('/', requireAuth, requireAzureConfig, async (req, res) => {
 });
 
 // GET /files/:name - download/view a specific file (supports subdirectories)
-router.get('/:name(*)', requireAuth, requireAzureConfig, async (req, res) => {
+router.get('/:name(*)', requireAuth, nonOfficina, requireAzureConfig, async (req, res) => {
   try {
     const filePath = req.params.name;
     const fileClient = shareClient.getFileClient(filePath);
