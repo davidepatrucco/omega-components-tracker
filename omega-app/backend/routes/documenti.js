@@ -92,7 +92,7 @@ function frammento(testo, q) {
   return (da > 0 ? '…' : '') + testo.slice(da, a).replace(/\s+/g, ' ').trim() + (a < testo.length ? '…' : '');
 }
 router.get('/archivio', requireAuth, async (req, res) => {
-  const { clienteId, anno, attributo, collaudo, cestino } = req.query;
+  const { commessaId, clienteId, anno, attributo, collaudo, cestino } = req.query;
   const q = String(req.query.q || '').trim().slice(0, 100);
   const filtro = { cancellato: cestino === '1' && !officina(req) ? true : { $ne: true } };
   if (attributo) filtro.attributo = attributo;
@@ -102,7 +102,8 @@ router.get('/archivio', requireAuth, async (req, res) => {
   }
   if (collaudo) filtro.collaudo = collaudo === 'nessuno' ? '' : collaudo;
   try {
-    if (clienteId || anno) {
+    if (commessaId) filtro.commessaId = commessaId;
+    else if (clienteId || anno) {
       const cq = {};
       if (clienteId) cq.clienteId = clienteId;
       if (anno) cq.anno = Number(anno);
@@ -220,9 +221,12 @@ router.get('/:id', requireAuth, async (req, res) => {
 router.get('/:id/file', requireAuth, async (req, res) => {
   const doc = await caricaDoc(req, res);
   if (!doc) return;
-  res.type(doc.mimetype || 'application/octet-stream');
-  res.set('Content-Disposition', `${req.query.scarica ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(doc.nome)}`);
-  res.sendFile(path.join(FILES_DIR(), doc.file), err => {
+  // ?versione=N: file di una revisione precedente (0 = la più vecchia)
+  const v = req.query.versione !== undefined ? doc.versioni[Number(req.query.versione)] : doc;
+  if (!v || !v.file) return res.status(404).json({ error: 'versione non trovata' });
+  res.type(v.mimetype || 'application/octet-stream');
+  res.set('Content-Disposition', `${req.query.scarica ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(v.nome)}`);
+  res.sendFile(path.join(FILES_DIR(), v.file), err => {
     if (err && !res.headersSent) res.status(404).json({ error: 'file mancante' });
   });
 });
@@ -252,6 +256,31 @@ router.get('/:id/dxf', requireAuth, async (req, res) => {
     }
   }
   res.type('application/dxf').sendFile(cache);
+});
+
+// Nuova revisione: il file di prima passa in "versioni" e resta consultabile. Campi: file, revisione (facoltativa).
+// La nuova revisione va verificata di nuovo: la cornice torna rossa.
+router.post('/:id/revisione', requireAuth, upload.single('file'), async (req, res) => {
+  if (officina(req)) return res.status(403).json({ error: 'non permesso' });
+  const doc = await caricaDoc(req, res);
+  if (!doc) return;
+  if (!req.file) return res.status(400).json({ error: 'file richiesto' });
+  const nome = nomeSicuro(path.basename(Buffer.from(req.file.originalname, 'latin1').toString('utf8')));
+  const sha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
+  const uguale = await Documento.findOne({ commessaId: doc.commessaId, sha256 }, { nome: 1 }).lean();
+  if (uguale) return res.status(409).json({ error: `file già presente nella commessa: ${uguale.nome}` });
+  const revisione = String(req.body.revisione || '').trim().slice(0, 20);
+  const letto = await estraiTesto(req.file.buffer, nome);
+  const file = await scriviFile(await cartellaDi(await Commessa.findById(doc.commessaId).lean(), doc.attributo), nome, req.file.buffer);
+  const u = req.user.username;
+  doc.versioni.push({ nome: doc.nome, file: doc.file, mimetype: doc.mimetype, size: doc.size, sha256: doc.sha256, revisione: doc.revisione, user: u });
+  doc.history.push({ from: doc.revisione || '—', to: revisione || '—', note: 'nuova revisione', user: u });
+  if (doc.verificato) doc.history.push({ from: 'true', to: 'false', note: 'verificato', user: u });
+  Object.assign(doc, { nome, file, sha256, mimetype: req.file.mimetype, size: req.file.size, revisione,
+    testo: (letto.testo || '').slice(0, 200000), verificato: false });
+  await doc.save();
+  const { testo, ...fuori } = doc.toObject();
+  res.json(fuori);
 });
 
 const MODIFICABILI = ['attributo', 'revisione', 'note', 'collaudo', 'verificato', 'componentId'];

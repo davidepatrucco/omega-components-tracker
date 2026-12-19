@@ -1,8 +1,8 @@
 // 2.0: scheda documento. Anteprima, attributo, revisione, componente, note, collaudo, verifica, registro, QR.
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { Button, Card, Col, Empty, Input, Row, Select, Space, Spin, Tag, Timeline, Tooltip, Typography, message } from 'antd';
-import { ArrowLeftOutlined, PrinterOutlined, DownloadOutlined } from '@ant-design/icons';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Button, Card, Col, Empty, Input, Modal, Popconfirm, Row, Select, Space, Spin, Tag, Timeline, Tooltip, Typography, message } from 'antd';
+import { ArrowLeftOutlined, PrinterOutlined, DownloadOutlined, DeleteOutlined, UploadOutlined } from '@ant-design/icons';
 import { api } from '../api';
 import { useAuth } from '../AuthContext';
 import { ATTRIBUTI, ANTEPRIMA, apriFile, stampaQR, urlFile } from '../v2/documenti';
@@ -23,6 +23,7 @@ const CAMPI = {
   collaudo: { nome: 'Collaudo' },
   note: { nome: 'Note' },
   componentId: { nome: 'Componente collegato', valori: v => (v === '—' ? '—' : 'cambiato') },
+  'nuova revisione': { nome: 'Nuova revisione' },
 };
 
 export default function Documento() {
@@ -36,9 +37,11 @@ export default function Documento() {
   const [salvato, setSalvato] = useState(null);
   const [bozza, setBozza] = useState({});
   const [errore, setErrore] = useState(null);
+  const [nuovaRev, setNuovaRev] = useState(null); // { revisione, file } nella finestra "Carica nuova revisione"
+  const [invio, setInvio] = useState(false);
+  const navigate = useNavigate();
 
   useEffect(() => {
-    let url;
     (async () => {
       try {
         const d = (await api.get(`/api/documenti/${id}`)).data;
@@ -50,13 +53,47 @@ export default function Documento() {
         ]);
         setCommessa(c.data);
         setComponenti(comp.data || []);
-        if (ANTEPRIMA(d.nome)) { url = await urlFile(d._id); setAnteprima(url); }
       } catch (e) {
         setErrore(e?.response?.status === 404 ? 'Documento non trovato' : 'Errore nel caricamento');
       }
     })();
-    return () => { if (url) URL.revokeObjectURL(url); };
   }, [id]);
+
+  // anteprima del file attuale; si ricarica quando arriva una nuova revisione
+  useEffect(() => {
+    if (!doc || !ANTEPRIMA(doc.nome)) { setAnteprima(null); return undefined; }
+    let url;
+    urlFile(doc._id).then(u => { url = u; setAnteprima(u); }).catch(() => setAnteprima(null));
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [doc?._id, doc?.sha256]);
+
+  const caricaRevisione = async () => {
+    setInvio(true);
+    try {
+      const fd = new FormData();
+      fd.append('revisione', nuovaRev.revisione || '');
+      fd.append('file', nuovaRev.file, nuovaRev.file.name);
+      const r = await api.post(`/api/documenti/${id}/revisione`, fd);
+      setDoc(r.data);
+      setBozza(b => ({ ...b, revisione: r.data.revisione }));
+      setNuovaRev(null);
+      message.success('Nuova revisione caricata: va verificata di nuovo');
+    } catch (e) {
+      message.error(e?.response?.data?.error || 'Caricamento non riuscito');
+    } finally {
+      setInvio(false);
+    }
+  };
+
+  const cestina = async () => {
+    try {
+      await api.delete(`/api/documenti/${id}`);
+      message.success("Spostato nel cestino: si recupera dall'Archivio documenti");
+      navigate(`/commesse/${doc.commessaId}#documenti`);
+    } catch (e) {
+      message.error(e?.response?.data?.error || 'Non spostato nel cestino');
+    }
+  };
 
   const salva = async (campi) => {
     try {
@@ -91,8 +128,8 @@ export default function Documento() {
             </div>
             {anteprima && /\.pdf$/i.test(doc.nome) && <iframe title="anteprima" src={anteprima} style={{ width: '100%', height: '70vh', border: 0 }} />}
             {anteprima && !/\.pdf$/i.test(doc.nome) && <img alt={doc.nome} src={anteprima} style={{ maxWidth: '100%', display: 'block', margin: '0 auto' }} />}
-            {DISEGNO_CAD.test(doc.nome) && <Suspense fallback={<Spin />}><VisoreDxf documentoId={doc._id} /></Suspense>}
-            {MODELLO_3D.test(doc.nome) && <Suspense fallback={<Spin />}><Visore3D documento={doc} /></Suspense>}
+            {DISEGNO_CAD.test(doc.nome) && <Suspense fallback={<Spin />}><VisoreDxf key={doc.sha256} documentoId={doc._id} /></Suspense>}
+            {MODELLO_3D.test(doc.nome) && <Suspense fallback={<Spin />}><Visore3D key={doc.sha256} documento={doc} /></Suspense>}
             {!ANTEPRIMA(doc.nome) && !DISEGNO_CAD.test(doc.nome) && !MODELLO_3D.test(doc.nome) && (
               <div style={{ padding: 48, textAlign: 'center' }}>
                 <p>Questo formato non si vede nel browser.</p>
@@ -154,8 +191,28 @@ export default function Documento() {
                   onClick={() => stampaQR({ componente, commessa, documento: doc })}>Stampa con QR</Button>
               </Tooltip>
               <Button block icon={<DownloadOutlined />} onClick={() => apriFile(doc).catch(() => message.error('File non disponibile'))}>Apri il file</Button>
+              {!solaLettura && <Button block icon={<UploadOutlined />} onClick={() => setNuovaRev({ revisione: '', file: null })}>Carica nuova revisione</Button>}
+              {!solaLettura && (
+                <Popconfirm title="Spostare il documento nel cestino?" description="Si recupera dall'Archivio documenti, pulsante Cestino."
+                  okText="Sposta" cancelText="Annulla" onConfirm={cestina}>
+                  <Button block danger icon={<DeleteOutlined />}>Sposta nel cestino</Button>
+                </Popconfirm>
+              )}
             </Space>
           </Card>
+          {(doc.versioni || []).length > 0 && (
+            <Card size="small" title={`Revisioni precedenti (${doc.versioni.length})`} style={{ marginTop: 16 }}>
+              {doc.versioni.map((v, i) => ({ v, i })).reverse().map(({ v, i }) => (
+                <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '4px 0' }}>
+                  <div>
+                    <div>{v.revisione ? `Rev. ${v.revisione} · ` : ''}{v.nome}</div>
+                    <Text type="secondary" style={{ fontSize: 12 }}>sostituita il {new Date(v.date).toLocaleString()} · {v.user}</Text>
+                  </div>
+                  <Button size="small" onClick={() => apriFile(doc, i).catch(() => message.error('File non disponibile'))}>Apri</Button>
+                </div>
+              ))}
+            </Card>
+          )}
           <Card size="small" title="Registro" style={{ marginTop: 16 }}>
             <Timeline items={[...(doc.history || [])].reverse().map(h => {
               const campo = CAMPI[h.note];
@@ -167,6 +224,14 @@ export default function Documento() {
               };
             })} />
           </Card>
+          <Modal open={!!nuovaRev} title="Carica nuova revisione" okText="Carica" cancelText="Annulla"
+            okButtonProps={{ disabled: !nuovaRev?.file, loading: invio }} onOk={caricaRevisione} onCancel={() => setNuovaRev(null)} destroyOnClose>
+            <p>Il file attuale{doc.revisione ? ` (Rev. ${doc.revisione})` : ''} resta consultabile tra le revisioni precedenti. La nuova revisione va verificata di nuovo.</p>
+            <Text strong>Revisione</Text>
+            <Input style={{ margin: '6px 0 12px' }} placeholder="per esempio B" value={nuovaRev?.revisione}
+              onChange={e => setNuovaRev(n => ({ ...n, revisione: e.target.value }))} />
+            <input type="file" onChange={e => setNuovaRev(n => ({ ...n, file: e.target.files[0] || null }))} />
+          </Modal>
           {componente && <Card size="small" style={{ marginTop: 16 }}>
             <Text>Componente: <b>{componente.descrizioneComponente}</b> · stato <Tag color={getStatusColor(componente.status)}>{getStatusLabel(componente.status)}</Tag></Text>
           </Card>}

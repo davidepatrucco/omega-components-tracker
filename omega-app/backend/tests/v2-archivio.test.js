@@ -135,3 +135,52 @@ describe('disegno DXF per il visualizzatore', () => {
     expect(fs.existsSync(path.join(process.env.FILES_DIR, '_cache', 'dxf', 'nuovo.dxf'))).toBe(false);
   });
 });
+
+describe('nuova revisione, cestino dalla scheda, ricerca nella commessa', () => {
+  test('la revisione di prima resta consultabile, la nuova va verificata e si cerca nel suo testo', async () => {
+    const d = await Documento.findOne({ nome: 'A-1002_staffa.pdf' });
+    await request(app).patch(`/api/documenti/${d._id}`).set(auth(uff)).send({ revisione: 'A', verificato: true }).expect(200);
+    const nuovo = pdfCon('Rev B quota 42 ritoccata');
+    const rev = (r, buf, nome) => r.post(`/api/documenti/${d._id}/revisione`).field('revisione', 'B').attach('file', buf, nome);
+    await rev(request(app), nuovo, 'A-1002_staffa_B.pdf').set(auth(off)).expect(403);
+    const r = await rev(request(app), nuovo, 'A-1002_staffa_B.pdf').set(auth(uff)).expect(200);
+    expect(r.body).toMatchObject({ nome: 'A-1002_staffa_B.pdf', revisione: 'B', verificato: false });
+    expect(r.body.versioni).toHaveLength(1);
+    expect(r.body.versioni[0]).toMatchObject({ nome: 'A-1002_staffa.pdf', revisione: 'A' });
+    expect(r.body.testo).toBeUndefined();
+    const ora = await request(app).get(`/api/documenti/${d._id}/file`).set(auth(uff)).expect(200);
+    const prima = await request(app).get(`/api/documenti/${d._id}/file`).query({ versione: 0 }).set(auth(uff)).expect(200);
+    expect(Buffer.compare(ora.body, nuovo)).toBe(0);
+    expect(prima.body.toString('latin1')).toContain('tolleranza fori');
+    await request(app).get(`/api/documenti/${d._id}/file`).query({ versione: 5 }).set(auth(uff)).expect(404);
+    expect((await cerca(uff, { q: 'quota 42' })).risultati.map(x => x.nome)).toEqual(['A-1002_staffa_B.pdf']);
+    expect((await cerca(uff, { q: 'tolleranza fori' })).risultati).toEqual([]);
+    // lo stesso file di un altro documento della commessa: rifiutato
+    await rev(request(app), pdfCon('Prezzo unitario 4,20 EUR staffa'), 'copia.pdf').set(auth(uff)).expect(409);
+  });
+
+  test('ricerca dentro una sola commessa', async () => {
+    expect((await cerca(uff, { q: 'staffa' })).risultati.map(x => x.nome)).toContain('disegno 210.pdf');
+    const r = await cerca(uff, { q: 'staffa', commessaId: String(c1._id) });
+    expect(r.risultati.map(x => x.nome).sort()).toEqual(['A-1002_staffa_B.pdf', 'conferma.pdf']);
+  });
+
+  test('clienti: documenti, da verificare e avanzamento per commessa; nuovo cliente', async () => {
+    const Component = require('../models/Component');
+    const base = { commessaId: c2._id, commessaCode: c2.code, commessaName: c2.name, descrizioneComponente: 'X' };
+    await Component.create([{ ...base, status: '6' }, { ...base, status: '6' }, { ...base, status: '3' }, { ...base, status: '6', cancellato: true }]);
+    await carica(uff, c2, [{ nome: 'appunti.txt', buffer: Buffer.from('qualcosa') }]).expect(201);
+    const bobst = (await request(app).get('/api/clienti').set(auth(uff)).expect(200)).body.find(c => c.nome === 'Bobst');
+    const [m] = (await request(app).get(`/api/clienti/${bobst._id}/commesse`).query({ anno: 2025 }).set(auth(uff)).expect(200)).body;
+    expect(m).toMatchObject({ code: '210-25', documenti: 2, daVerificare: 1, componenti: 3, spediti: 2 });
+    const mOff = (await request(app).get(`/api/clienti/${bobst._id}/commesse`).query({ anno: 2025 }).set(auth(off)).expect(200)).body[0];
+    expect(mOff).toMatchObject({ documenti: 1, daVerificare: 0 });
+
+    await request(app).post('/api/clienti').set(auth(off)).send({ nome: 'Nuovo Srl' }).expect(403);
+    await request(app).post('/api/clienti').set(auth(uff)).send({ nome: '  ' }).expect(400);
+    await request(app).post('/api/clienti').set(auth(uff)).send({ nome: 'Nuovo  Srl' }).expect(201);
+    await request(app).post('/api/clienti').set(auth(uff)).send({ nome: 'nuovo srl' }).expect(409);
+    const nuovo = (await request(app).get('/api/clienti').set(auth(uff))).body.find(c => c.nome === 'Nuovo Srl');
+    expect(nuovo).toMatchObject({ commesse: 0, anni: [] });
+  });
+});

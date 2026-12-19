@@ -22,6 +22,13 @@ const DocumentoSchema = new mongoose.Schema({
   origine: { type: String, enum: ['ufficio', 'officina'], default: 'ufficio' },
   caricatoDa: { type: String, default: '' },
   cancellato: { type: Boolean, default: false },
+  // revisioni precedenti: "Carica nuova revisione" sposta qui il file di prima, che resta consultabile
+  versioni: [
+    {
+      nome: String, file: String, mimetype: String, size: Number, sha256: String, revisione: String,
+      date: { type: Date, default: Date.now }, user: { type: String, default: '' }
+    }
+  ],
   history: [
     {
       from: String,
