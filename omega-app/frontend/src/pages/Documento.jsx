@@ -1,5 +1,5 @@
 // 2.0: scheda documento. Anteprima, attributo, revisione, componente, note, collaudo, verifica, registro, QR.
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Button, Card, Col, Empty, Input, Row, Select, Space, Spin, Tag, Timeline, Tooltip, Typography, message } from 'antd';
 import { ArrowLeftOutlined, PrinterOutlined, DownloadOutlined } from '@ant-design/icons';
@@ -9,7 +9,12 @@ import { ATTRIBUTI, ANTEPRIMA, apriFile, stampaQR, urlFile } from '../v2/documen
 import { getStatusLabel, getStatusColor } from '../utils/statusUtils';
 
 const { Title, Text } = Typography;
-const COLLAUDO = ['', 'Da fare', 'Fatto', 'Non conforme'];
+const COLLAUDO = ['', 'Richiesto, non fatto', 'Fatto', 'Non serve'];
+// Visualizzatori caricati solo quando servono (three, dxf-viewer e occt pesano qualche MB)
+const VisoreDxf = lazy(() => import('../v2/VisoreDxf'));
+const Visore3D = lazy(() => import('../v2/Visore3D'));
+const DISEGNO_CAD = /\.(dxf|dwg)$/i;
+const MODELLO_3D = /\.(stp|step|igs|iges|brep|brp|stl)$/i;
 // Nomi leggibili per le righe del registro (backend: note = campo, from/to = valori).
 const CAMPI = {
   attributo: { nome: 'Attributo', valori: v => ATTRIBUTI[v]?.etichetta },
@@ -86,7 +91,9 @@ export default function Documento() {
             </div>
             {anteprima && /\.pdf$/i.test(doc.nome) && <iframe title="anteprima" src={anteprima} style={{ width: '100%', height: '70vh', border: 0 }} />}
             {anteprima && !/\.pdf$/i.test(doc.nome) && <img alt={doc.nome} src={anteprima} style={{ maxWidth: '100%', display: 'block', margin: '0 auto' }} />}
-            {!ANTEPRIMA(doc.nome) && (
+            {DISEGNO_CAD.test(doc.nome) && <Suspense fallback={<Spin />}><VisoreDxf documentoId={doc._id} /></Suspense>}
+            {MODELLO_3D.test(doc.nome) && <Suspense fallback={<Spin />}><Visore3D documento={doc} /></Suspense>}
+            {!ANTEPRIMA(doc.nome) && !DISEGNO_CAD.test(doc.nome) && !MODELLO_3D.test(doc.nome) && (
               <div style={{ padding: 48, textAlign: 'center' }}>
                 <p>Questo formato non si vede nel browser.</p>
                 <Button icon={<DownloadOutlined />} onClick={() => apriFile(doc).catch(() => message.error('File non disponibile'))}>Scarica</Button>

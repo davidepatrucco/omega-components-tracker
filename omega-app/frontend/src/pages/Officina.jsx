@@ -95,7 +95,9 @@ export default function Officina() {
           {disegni.length === 0 && <div style={{ marginTop: 8, color: '#595959', fontSize: 13 }}>Nessun disegno collegato.</div>}
           {disegni.map(d => (
             <Button key={d._id} type="link" icon={<FileTextOutlined />} style={{ padding: '10px 0', height: 'auto', fontSize: 15, display: 'block' }}
-              onClick={() => apriFile(d).catch(() => message.error('File non disponibile'))}>
+              onClick={() => (/\.(dxf|dwg|stp|step|igs|iges|brep|brp|stl)$/i.test(d.nome)
+                ? navigate(`/documenti/${d._id}`) // disegni CAD e modelli 3D: si guardano nella scheda, con il visualizzatore
+                : apriFile(d).catch(() => message.error('File non disponibile')))}>
               {d.nome}{d.revisione ? ` · Rev. ${d.revisione}` : ''}
             </Button>
           ))}

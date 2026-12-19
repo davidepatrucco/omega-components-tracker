@@ -82,6 +82,65 @@ router.get('/conteggi', requireAuth, async (req, res) => {
   res.json(r.map(x => ({ componentId: x._id, documenti: x.documenti, foto: x.foto })));
 });
 
+// Archivio: ricerca su tutti i documenti, per nome e dentro il testo letto dal file.
+// ?q= &clienteId= &anno= &attributo= &collaudo= (valore, o "nessuno") &cestino=1 (solo i cancellati)
+const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function frammento(testo, q) {
+  const i = testo.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return '';
+  const da = Math.max(0, i - 40), a = Math.min(testo.length, i + q.length + 40);
+  return (da > 0 ? '…' : '') + testo.slice(da, a).replace(/\s+/g, ' ').trim() + (a < testo.length ? '…' : '');
+}
+router.get('/archivio', requireAuth, async (req, res) => {
+  const { clienteId, anno, attributo, collaudo, cestino } = req.query;
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  const filtro = { cancellato: cestino === '1' && !officina(req) ? true : { $ne: true } };
+  if (attributo) filtro.attributo = attributo;
+  if (officina(req)) {
+    if (attributo && !VISTI_DA_OFFICINA.includes(attributo)) return res.json({ risultati: [], troppi: false });
+    filtro.attributo = attributo || { $in: VISTI_DA_OFFICINA };
+  }
+  if (collaudo) filtro.collaudo = collaudo === 'nessuno' ? '' : collaudo;
+  try {
+    if (clienteId || anno) {
+      const cq = {};
+      if (clienteId) cq.clienteId = clienteId;
+      if (anno) cq.anno = Number(anno);
+      filtro.commessaId = { $in: (await Commessa.find(cq, { _id: 1 }).lean()).map(c => c._id) };
+    }
+    const re = q ? new RegExp(escRe(q), 'i') : null;
+    // ponytail: ricerca con espressione regolare su tutti i documenti; indice di testo se diventano decine di migliaia
+    if (re) filtro.$or = [{ nome: re }, { testo: re }];
+    const docs = await Documento.find(filtro).select(re ? '-history +testo' : '-history').sort({ createdAt: -1 }).limit(201).lean();
+    const commesse = new Map((await Commessa.find({ _id: { $in: docs.map(d => d.commessaId) } }, { code: 1, name: 1, clienteId: 1 }).lean())
+      .map(c => [String(c._id), c]));
+    const clienti = new Map((await Cliente.find({ _id: { $in: [...commesse.values()].map(c => c.clienteId).filter(Boolean) } }).lean())
+      .map(c => [String(c._id), c.nome]));
+    res.json({
+      troppi: docs.length > 200,
+      risultati: docs.slice(0, 200).map(({ testo, ...d }) => {
+        const c = commesse.get(String(d.commessaId)) || {};
+        return { ...d, commessaCode: c.code, cliente: clienti.get(String(c.clienteId)) || c.name,
+          dove: !re ? '' : re.test(d.nome) ? 'nome del file' : frammento(testo || '', q) };
+      })
+    });
+  } catch (e) {
+    res.status(400).json({ error: 'richiesta non valida' });
+  }
+});
+
+// Ripristino dal cestino.
+router.post('/:id/ripristina', requireAuth, async (req, res) => {
+  if (officina(req)) return res.status(403).json({ error: 'non permesso' });
+  let doc = null;
+  try { doc = await Documento.findById(req.params.id); } catch (e) { doc = null; }
+  if (!doc || !doc.cancellato) return res.status(404).json({ error: 'documento non nel cestino' });
+  doc.cancellato = false;
+  doc.history.push({ from: 'cancellato', to: 'ripristinato', user: req.user.username });
+  await doc.save();
+  res.json(doc);
+});
+
 // Caricamento: campi commessaId, componentId (facoltativo), percorsi (JSON, uno per file), file in "files".
 router.post('/carica', requireAuth, upload.array('files'), async (req, res) => {
   const { commessaId, componentId } = req.body;
@@ -116,14 +175,16 @@ router.post('/carica', requireAuth, upload.array('files'), async (req, res) => {
       }
       if (esistente) { esiti.push({ nome, esito: 'doppione', uguale: esistente.nome, id: esistente._id }); continue; }
 
+      const letto = daOfficina ? { testo: '' } : await estraiTesto(f.buffer, nome);
       const c = daOfficina
         ? { attributo: 'OFFICINA', motivo: "Caricato dall'officina" }
-        : classifica({ nome, percorso, ...(await estraiTesto(f.buffer, nome)) });
+        : classifica({ nome, percorso, ...letto });
       const comp = componentId ? { _id: componentId } : trovaComponente(nome, componenti);
       const file = await scriviFile(await cartellaDi(commessa, c.attributo), nome, f.buffer);
       const doc = await Documento.create({
         commessaId: commessa._id, componentId: comp ? comp._id : null, nome, percorso, file,
         mimetype: f.mimetype, size: f.size, sha256, attributo: c.attributo, motivo: c.motivo,
+        testo: (letto.testo || '').slice(0, 200000),
         note: daOfficina ? (req.body.note || '') : '',
         origine: daOfficina ? 'officina' : 'ufficio', caricatoDa: req.user.username,
         history: [{ from: '', to: 'caricato', note: c.motivo, user: req.user.username }]
@@ -164,6 +225,33 @@ router.get('/:id/file', requireAuth, async (req, res) => {
   res.sendFile(path.join(FILES_DIR(), doc.file), err => {
     if (err && !res.headersSent) res.status(404).json({ error: 'file mancante' });
   });
+});
+
+// Disegno in DXF per il visualizzatore: un .dxf così com'è, un .dwg convertito con LibreDWG (dwg2dxf).
+// La conversione si fa una volta e si tiene in FILES_DIR/_cache/dxf/<sha256>.dxf.
+router.get('/:id/dxf', requireAuth, async (req, res) => {
+  const doc = await caricaDoc(req, res);
+  if (!doc) return;
+  const ext = path.extname(doc.nome).toLowerCase();
+  const sorgente = path.join(FILES_DIR(), doc.file);
+  if (ext === '.dxf') return res.type('application/dxf').sendFile(sorgente);
+  if (ext !== '.dwg') return res.status(400).json({ error: 'non è un disegno DWG o DXF' });
+  const cache = path.join(FILES_DIR(), '_cache', 'dxf', `${doc.sha256}.dxf`);
+  try {
+    await fs.access(cache);
+  } catch (e) {
+    await fs.mkdir(path.dirname(cache), { recursive: true });
+    const tmp = `${cache}.${process.pid}.tmp`;
+    try {
+      await new Promise((ok, ko) => require('child_process').execFile(process.env.DWG2DXF || 'dwg2dxf',
+        ['-y', '-o', tmp, sorgente], { timeout: 120000 }, err => (err ? ko(err) : ok())));
+      await fs.rename(tmp, cache);
+    } catch (err) {
+      await fs.unlink(tmp).catch(() => {});
+      return res.status(422).json({ error: 'conversione del DWG non riuscita', dettaglio: err.code === 'ENOENT' ? 'convertitore non installato' : 'file non leggibile' });
+    }
+  }
+  res.type('application/dxf').sendFile(cache);
 });
 
 const MODIFICABILI = ['attributo', 'revisione', 'note', 'collaudo', 'verificato', 'componentId'];

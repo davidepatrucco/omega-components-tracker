@@ -31,3 +31,5 @@ dist/
 
 # 2.0: file caricati in locale
 omega-app/backend/files/
+# 2.0: la pagina Archivio non è un archivio da escludere (la riga archivio* sopra la prenderebbe)
+!omega-app/frontend/src/pages/Archivio.jsx

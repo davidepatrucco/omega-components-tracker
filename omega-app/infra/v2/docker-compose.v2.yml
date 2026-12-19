@@ -34,8 +34,12 @@ services:
       FRONTEND_ORIGIN: "https://omega.bifa.digital"
       PORT: "4000"
       FILES_DIR: "/data/files"
+      DWG2DXF: "/opt/omega-bin/dwg2dxf"
     volumes:
       - "files:/data/files"
+      # convertitore DWG -> DXF (LibreDWG), compilato sul server con installa-dwg2dxf.sh in ~/omega-v2/bin.
+      # Si collega la cartella e non il file: se il file manca, la 2.0 risponde "convertitore non installato".
+      - "./bin:/opt/omega-bin:ro"
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.omega_backend.rule=Host(`omega.bifa.digital`) && (PathPrefix(`/api`) || PathPrefix(`/auth`))"

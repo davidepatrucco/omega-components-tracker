@@ -17,7 +17,19 @@ async function testoPdf(buffer) {
     const pagine = [];
     for (let i = 1; i <= doc.numPages; i++) {
       const c = await (await doc.getPage(i)).getTextContent();
-      pagine.push(c.items.map(x => x.str).join(' '));
+      // Una riga di testo = pezzi alla stessa altezza sulla pagina. Le righe servono a leggere le fatture.
+      const righe = [];
+      let riga = [], y = null;
+      for (const it of c.items) {
+        if (typeof it.str !== 'string') continue;
+        const yy = Math.round(it.transform[5]);
+        if (y !== null && Math.abs(yy - y) > 2 && riga.length) { righe.push(riga.join(' ')); riga = []; }
+        if (it.str.trim()) riga.push(it.str.trim());
+        y = yy;
+        if (it.hasEOL && riga.length) { righe.push(riga.join(' ')); riga = []; y = null; }
+      }
+      if (riga.length) righe.push(riga.join(' '));
+      pagine.push(righe.join('\n'));
     }
     return pagine.join('\n');
   } finally {

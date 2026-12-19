@@ -14,6 +14,7 @@ const DocumentoSchema = new mongoose.Schema({
   sha256: { type: String, required: true },
   attributo: { type: String, enum: ATTRIBUTI, default: 'DA_VERIFICARE' },
   motivo: { type: String, default: '' },     // perché la classificazione automatica ha scelto l'attributo
+  testo: { type: String, default: '', select: false }, // testo letto dal file, per la ricerca nell'archivio (non va negli elenchi)
   revisione: { type: String, default: '' },
   note: { type: String, default: '' },
   collaudo: { type: String, default: '' },
