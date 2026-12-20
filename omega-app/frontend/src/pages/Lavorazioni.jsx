@@ -347,12 +347,9 @@ export default function Lavorazioni(){
           return;
         }
         
-        updateData.ddt = {
-          numero: values.ddtNumber,
-          date: values.ddtDate,
-          corriere: values.corriere || '',
-          tracking: values.tracking || ''
-        };
+        // 2.0: il programma legge ddtNumber/ddtDate e li scrive nella cronologia (prima il numero andava perso)
+        updateData.ddtNumber = values.ddtNumber;
+        updateData.ddtDate = values.ddtDate;
       }
 
       await api.put(`/api/components/${componentId}`, updateData);
@@ -1203,6 +1200,8 @@ export default function Lavorazioni(){
                   render: (status, record) => {
                     if (editingStatus === record._id) {
                       return (
+                        <div onClick={e => e.stopPropagation()}>
+                        {/* 2.0: il clic sul menu non arriva alla riga/scheda, che altrimenti apre la commessa e il cambio si perde */}
                         <Form form={form} component={false}>
                           <Form.Item name="status" style={{ margin: 0 }}>
                             <Select 
@@ -1223,6 +1222,7 @@ export default function Lavorazioni(){
                             </Select>
                           </Form.Item>
                         </Form>
+                        </div>
                       );
                     }
                     
@@ -1643,6 +1643,8 @@ export default function Lavorazioni(){
                   {/* Status - Clickable for quick change */}
                   <div>
                     {editingStatus === comp._id ? (
+                      <div onClick={e => e.stopPropagation()}>
+                      {/* 2.0: il clic sul menu non arriva alla riga/scheda, che altrimenti apre la commessa e il cambio si perde */}
                       <Form form={form} component={false}>
                         <Form.Item name="status" style={{ margin: 0 }}>
                           <Select 
@@ -1662,6 +1664,7 @@ export default function Lavorazioni(){
                           </Select>
                         </Form.Item>
                       </Form>
+                      </div>
                     ) : (
                       <Tooltip title="Clicca qui per cambiare stato">
                         <Tag 
@@ -1934,7 +1937,7 @@ export default function Lavorazioni(){
                       <div>
                         <Text strong>Data cambio stato: </Text>
                         <Text>
-                          {new Date(historyItem.timestamp).toLocaleDateString('it-IT')}
+                          {new Date(historyItem.date).toLocaleDateString('it-IT')} {/* 2.0: la cronologia ha "date", non "timestamp" */}
                         </Text>
                       </div>
                     </div>

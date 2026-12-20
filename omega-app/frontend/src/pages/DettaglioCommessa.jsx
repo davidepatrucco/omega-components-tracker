@@ -1249,9 +1249,10 @@ const DettaglioCommessa = () => {
                           "{change.note}"
                         </div>
                       )}
-                      {(change.ddt_number || change.ddt_date) && (
+                      {/* 2.0: la cronologia salva il DDT come ddt.number / ddt.date */}
+                      {(change.ddt?.number || change.ddt?.date) && (
                         <div style={{ fontSize: '12px', color: '#1890ff' }}>
-                          DDT: {change.ddt_number} {change.ddt_date && `(${new Date(change.ddt_date).toLocaleDateString('it-IT')})`}
+                          DDT: {change.ddt?.number} {change.ddt?.date && `(${new Date(change.ddt.date).toLocaleDateString('it-IT')})`}
                         </div>
                       )}
                     </div>
