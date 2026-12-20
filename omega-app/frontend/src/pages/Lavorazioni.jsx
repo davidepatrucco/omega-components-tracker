@@ -4,7 +4,7 @@ import { Row, Col, Card, Typography, Statistic, Spin, Tag, Modal, Button, Form, 
 import { InfoCircleOutlined, PlusOutlined, CheckCircleOutlined, CloseCircleOutlined, SearchOutlined, FilterOutlined, SortAscendingOutlined, DownOutlined, AppstoreOutlined, UnorderedListOutlined, SaveOutlined, CopyOutlined } from '@ant-design/icons';
 import BarcodeWithText from '../BarcodeWithText';
 import { getStatusLabel, getStatusColor, formatStatusDisplay, buildAllowedStatuses, generateTableStatusFilters } from '../utils/statusUtils';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 
 const { Title, Text } = Typography;
 
@@ -241,6 +241,14 @@ export default function Lavorazioni(){
     fetchData();
   }, []);
 
+  // 2.0: numero di documenti e foto per componente, per la colonna "Disegno e foto"
+  const [conteggiDoc, setConteggiDoc] = useState({});
+  useEffect(() => {
+    api.get('/api/documenti/conteggi')
+      .then(r => setConteggiDoc(Object.fromEntries(r.data.map(x => [x.componentId, x]))))
+      .catch(() => {});
+  }, []);
+
   const fetchData = async () => {
     try {
       setLoading(true);
@@ -339,12 +347,9 @@ export default function Lavorazioni(){
           return;
         }
         
-        updateData.ddt = {
-          numero: values.ddtNumber,
-          date: values.ddtDate,
-          corriere: values.corriere || '',
-          tracking: values.tracking || ''
-        };
+        // 2.0: il programma legge ddtNumber/ddtDate e li scrive nella cronologia (prima il numero andava perso)
+        updateData.ddtNumber = values.ddtNumber;
+        updateData.ddtDate = values.ddtDate;
       }
 
       await api.put(`/api/components/${componentId}`, updateData);
@@ -368,28 +373,23 @@ export default function Lavorazioni(){
     }
   };
 
-  // 🆕 Calcola gli stati comuni disponibili per i componenti selezionati
+  // 2.0: stati possibili per ALMENO UNO dei selezionati, con quanti possono andarci.
+  // Prima si mostravano solo gli stati comuni a tutti: con trattamenti diversi (es. bru e anod) il menu restava vuoto.
   const bulkAvailableStatuses = useMemo(() => {
     if (selectedRowKeys.length === 0) return [];
-    
     const selectedComponents = components.filter(c => selectedRowKeys.includes(c._id));
-    if (selectedComponents.length === 0) return [];
-    
-    // Intersezione degli allowedStatuses di tutti i componenti selezionati
-    const commonStatuses = selectedComponents.reduce((acc, comp) => {
-      const allowed = comp.allowedStatuses || [];
-      if (acc === null) return new Set(allowed);
-      return new Set([...acc].filter(s => allowed.includes(s)));
-    }, null);
-    
-    return Array.from(commonStatuses || []);
+    const conteggio = new Map();
+    selectedComponents.forEach(c => (c.allowedStatuses || []).forEach(s => conteggio.set(s, (conteggio.get(s) || 0) + 1)));
+    return [...conteggio.entries()]
+      .sort((a, b) => formatStatusDisplay(a[0]).order - formatStatusDisplay(b[0]).order)
+      .map(([status, n]) => ({ status, n, totale: selectedComponents.length }));
   }, [selectedRowKeys, components]);
 
   // 🆕 Genera le opzioni del menu dropdown per SPOSTA IN
   const bulkStatusMenuItems = useMemo(() => {
-    return bulkAvailableStatuses.map(status => ({
+    return bulkAvailableStatuses.map(({ status, n, totale }) => ({
       key: status,
-      label: getStatusLabel(status)
+      label: n < totale ? `${getStatusLabel(status)} (${n}/${totale})` : getStatusLabel(status)
     }));
   }, [bulkAvailableStatuses]);
 
@@ -400,9 +400,12 @@ export default function Lavorazioni(){
       return;
     }
 
-    const selectedComponents = components.filter(c => selectedRowKeys.includes(c._id));
+    const selezionati = components.filter(c => selectedRowKeys.includes(c._id));
+    // 2.0: si spostano solo i componenti per cui lo stato esiste; gli altri restano dove sono
+    const selectedComponents = selezionati.filter(c => (c.allowedStatuses || []).includes(newStatus));
+    const esclusi = selezionati.filter(c => !(c.allowedStatuses || []).includes(newStatus));
     const statusLabel = getStatusLabel(newStatus);
-    
+
     Modal.confirm({
       title: `Sposta in: ${statusLabel}`,
       content: (
@@ -414,6 +417,12 @@ export default function Lavorazioni(){
               Componenti selezionati: {selectedComponents.slice(0, 5).map(c => c.descrizioneComponente || c.barcode).join(', ')}...
             </p>
           )}
+          {esclusi.length > 0 && (
+            <p style={{ fontSize: 13, color: '#ad6800', marginTop: 8 }}>
+              Gli altri {esclusi.length} selezionati restano dove sono: per loro questo stato non esiste
+              ({esclusi.slice(0, 5).map(c => c.descrizioneComponente || c.barcode).join(', ')}{esclusi.length > 5 ? '…' : ''}).
+            </p>
+          )}
         </div>
       ),
       okText: 'Conferma',
@@ -422,15 +431,15 @@ export default function Lavorazioni(){
         setBulkActionLoading(true);
         try {
           const result = await api.post('/api/components/bulk-status-change', {
-            componentIds: selectedRowKeys,
+            componentIds: selectedComponents.map(c => c._id),
             newStatus,
             note: `Cambio stato di massa a: ${statusLabel}`
           });
-          
+
           const { success, failed } = result.data.results || { success: [], failed: [] };
-          
-          if (failed.length > 0) {
-            message.warning(`${success.length} componenti spostati, ${failed.length} non validi`);
+
+          if (failed.length > 0 || esclusi.length > 0) {
+            message.warning(`${success.length} componenti spostati in "${statusLabel}", ${failed.length + esclusi.length} rimasti dove erano`);
           } else {
             message.success(`${success.length} componenti spostati in "${statusLabel}"`);
           }
@@ -933,8 +942,8 @@ export default function Lavorazioni(){
                     </Button>
                   </Dropdown>
                   {bulkStatusMenuItems.length === 0 && selectedRowKeys.length > 0 && (
-                    <Tooltip title="I componenti selezionati non hanno stati di destinazione comuni">
-                      <Text type="secondary" style={{ fontSize: 11 }}>Nessuno stato comune</Text>
+                    <Tooltip title="Per i componenti selezionati non c'è nessuno stato di destinazione">
+                      <Text type="secondary" style={{ fontSize: 11 }}>Nessuno stato possibile</Text>
                     </Tooltip>
                   )}
                   <Button 
@@ -1191,6 +1200,8 @@ export default function Lavorazioni(){
                   render: (status, record) => {
                     if (editingStatus === record._id) {
                       return (
+                        <div onClick={e => e.stopPropagation()}>
+                        {/* 2.0: il clic sul menu non arriva alla riga/scheda, che altrimenti apre la commessa e il cambio si perde */}
                         <Form form={form} component={false}>
                           <Form.Item name="status" style={{ margin: 0 }}>
                             <Select 
@@ -1211,6 +1222,7 @@ export default function Lavorazioni(){
                             </Select>
                           </Form.Item>
                         </Form>
+                        </div>
                       );
                     }
                     
@@ -1393,6 +1405,21 @@ export default function Lavorazioni(){
                       />
                     </Tooltip>
                   )
+                },
+                {
+                  title: 'Disegno e foto', // 2.0
+                  key: 'documenti',
+                  width: 110,
+                  render: (_, record) => {
+                    const n = conteggiDoc[record._id];
+                    if (!n) return <Text type="secondary" style={{ fontSize: 12 }}>—</Text>;
+                    const doc = n.documenti - n.foto;
+                    return (
+                      <Link to={`/commesse/${record.commessaId}?componente=${record._id}#documenti`} onClick={e => e.stopPropagation()} style={{ fontSize: 12 }}>
+                        {[doc ? `${doc} doc` : '', n.foto ? `${n.foto} foto` : ''].filter(Boolean).join(' · ')}
+                      </Link>
+                    );
+                  }
                 },
                 {
                   title: 'Barcode',
@@ -1616,6 +1643,8 @@ export default function Lavorazioni(){
                   {/* Status - Clickable for quick change */}
                   <div>
                     {editingStatus === comp._id ? (
+                      <div onClick={e => e.stopPropagation()}>
+                      {/* 2.0: il clic sul menu non arriva alla riga/scheda, che altrimenti apre la commessa e il cambio si perde */}
                       <Form form={form} component={false}>
                         <Form.Item name="status" style={{ margin: 0 }}>
                           <Select 
@@ -1635,6 +1664,7 @@ export default function Lavorazioni(){
                           </Select>
                         </Form.Item>
                       </Form>
+                      </div>
                     ) : (
                       <Tooltip title="Clicca qui per cambiare stato">
                         <Tag 
@@ -1907,7 +1937,7 @@ export default function Lavorazioni(){
                       <div>
                         <Text strong>Data cambio stato: </Text>
                         <Text>
-                          {new Date(historyItem.timestamp).toLocaleDateString('it-IT')}
+                          {new Date(historyItem.date).toLocaleDateString('it-IT')} {/* 2.0: la cronologia ha "date", non "timestamp" */}
                         </Text>
                       </div>
                     </div>

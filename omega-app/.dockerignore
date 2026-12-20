@@ -1,0 +1,8 @@
+# Build dal Mac: niente dipendenze locali, file caricati o impostazioni segrete dentro l'immagine.
+**/node_modules
+**/.env
+**/.env.*
+backend/upload
+frontend/dist
+mobile
+backend/files

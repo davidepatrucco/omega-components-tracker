@@ -42,8 +42,9 @@ export default function LoginPage(){
       );
       
       message.success('Accesso effettuato - sessione valida per 180 giorni');
-      // redirect to main page
-      navigate('/');
+      // redirect to main page, o alla pagina chiesta prima dell'accesso (2.0: QR dell'officina)
+      const dopo = new URLSearchParams(window.location.search).get('dopo') || '';
+      navigate(dopo.startsWith('/') && !dopo.startsWith('//') ? dopo : '/');
     } catch (err) {
       message.error(err?.response?.data?.error || 'Credenziali errate');
     } finally { 

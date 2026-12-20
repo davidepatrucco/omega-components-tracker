@@ -8,6 +8,7 @@ const profili = [
   { label: 'TRATT', value: 'TRATT' },
   { label: 'COLL', value: 'COLL' },
   { label: 'ADMIN', value: 'ADMIN' },
+  { label: 'OFFICINA', value: 'OFFICINA' },
 ];
 
 function GestioneUtenti() {

@@ -4,7 +4,7 @@ import { Outlet, Link, useNavigate } from 'react-router-dom';
 import HeaderBar from './components/HeaderBar';
 import NotificationBadge from './components/NotificationBadge';
 import { useAuth } from './AuthContext';
-import { AppstoreOutlined, CarryOutOutlined, FileOutlined, PieChartOutlined, UserOutlined, BellOutlined, CloudOutlined, LeftOutlined, RightOutlined, SettingOutlined, TagsOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, CarryOutOutlined, FileOutlined, PieChartOutlined, UserOutlined, BellOutlined, CloudOutlined, LeftOutlined, RightOutlined, SettingOutlined, TagsOutlined, TeamOutlined, FolderOpenOutlined, ShoppingCartOutlined } from '@ant-design/icons';
 
 const { Header, Sider, Content } = Layout;
 
@@ -25,7 +25,10 @@ export default function MainLayout(){
 
 const menuItems = [
     { key: 'lavorazioni', icon: <AppstoreOutlined />, label: <Link to="/">Lavorazioni</Link> },
+    { key: 'clienti', icon: <TeamOutlined />, label: <Link to="/clienti">Clienti</Link> }, // 2.0
     { key: 'commesse', icon: <FileOutlined />, label: <Link to="/commesse">Commesse</Link> },
+    { key: 'archivio', icon: <FolderOpenOutlined />, label: <Link to="/archivio">Archivio documenti</Link> }, // 2.0
+    ...(user?.profilo !== 'OFFICINA' ? [{ key: 'fatture', icon: <ShoppingCartOutlined />, label: <Link to="/fatture">Fatture acquisto</Link> }] : []), // 2.0
     { 
         key: 'notifiche', 
         icon: <div style={{ position: 'relative', display: 'inline-block' }}>
@@ -34,7 +37,7 @@ const menuItems = [
         </div>,     
         label: <Link to="/notifiche">Notifiche</Link> 
     },
-    { key: 'files', icon: <CloudOutlined />, label: <Link to="/files">Vedi Files</Link> },
+    ...(user?.profilo !== 'OFFICINA' ? [{ key: 'files', icon: <CloudOutlined />, label: <Link to="/files">Vedi Files</Link> }] : []), // 2.0
     { 
         key: 'report', 
         icon: <PieChartOutlined />, 
