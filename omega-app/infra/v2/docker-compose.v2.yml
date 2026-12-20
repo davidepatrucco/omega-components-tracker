@@ -31,6 +31,8 @@ services:
     image: omega-v2-backend:latest
     env_file: .env
     environment:
+      # production: il cookie di accesso viaggia solo su https (routes/auth.js, unico uso oltre a /api/system-info)
+      NODE_ENV: "production"
       FRONTEND_ORIGIN: "https://omega.bifa.digital"
       PORT: "4000"
       FILES_DIR: "/data/files"
